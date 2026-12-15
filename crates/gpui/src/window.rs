@@ -3160,6 +3160,19 @@ impl Window {
         self.platform_window.set_exclusive_edge(edge);
     }
 
+    /// Change whether a layer-shell surface takes keyboard focus. For example,
+    /// a panel that normally never does can ask for it while one of its popups
+    /// is open, so that compositors which only give popups of focusable
+    /// surfaces the keyboard (e.g. niri) let the popup be used from the
+    /// keyboard. (Wayland layer-shell windows only)
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    pub fn set_keyboard_interactivity(
+        &self,
+        interactivity: crate::layer_shell::KeyboardInteractivity,
+    ) {
+        self.platform_window.set_keyboard_interactivity(interactivity);
+    }
+
     /// Start an interactive window resize operation if this window is resizable.
     pub fn start_window_resize(&self, edge: ResizeEdge) {
         if self.is_resizable {
