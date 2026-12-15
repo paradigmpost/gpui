@@ -1811,9 +1811,10 @@ impl PlatformWindow for WaylandWindow {
                     .as_ref()
                     .map(|parent| parent.window_geometry())
                     .unwrap_or_default();
+                let geometry_size = popup_geometry_size(size, state.inset(), state.tiling);
                 state
                     .surface_state
-                    .reposition_popup(&state.globals, size, parent_geometry);
+                    .reposition_popup(&state.globals, geometry_size, parent_geometry);
             }
             return;
         }
@@ -2557,6 +2558,22 @@ fn compute_outer_size(
     })
 }
 
+/// The size an `xdg_positioner` takes for a popup of the given outer size: its window geometry,
+/// which excludes client-side insets such as transparent shadow margins. The compositor's
+/// configure reply carries the geometry size, and `compute_outer_size` adds the insets back, so
+/// passing the outer size here would grow the popup by the insets on every resize.
+fn popup_geometry_size(size: Size<Pixels>, inset: Pixels, tiling: Tiling) -> Size<Pixels> {
+    inset_by_tiling(
+        Bounds {
+            origin: Point::default(),
+            size,
+        },
+        inset,
+        tiling,
+    )
+    .size
+}
+
 fn inset_by_tiling(mut bounds: Bounds<Pixels>, inset: Pixels, tiling: Tiling) -> Bounds<Pixels> {
     if !tiling.top {
         bounds.origin.y += inset;
@@ -2574,6 +2591,29 @@ fn inset_by_tiling(mut bounds: Bounds<Pixels>, inset: Pixels, tiling: Tiling) ->
     }
 
     bounds
+}
+
+#[cfg(test)]
+mod popup_geometry_tests {
+    use super::*;
+
+    #[test]
+    fn popup_geometry_excludes_insets_and_round_trips() {
+        let outer = size(px(256.), px(196.));
+        let geometry = popup_geometry_size(outer, px(8.), Tiling::default());
+        assert_eq!(geometry, size(px(240.), px(180.)));
+        // The configure reply (geometry size) maps back to the same outer size: no growth.
+        assert_eq!(
+            compute_outer_size(px(8.), Some(geometry), Tiling::default()),
+            Some(outer)
+        );
+    }
+
+    #[test]
+    fn popup_geometry_without_inset_is_the_outer_size() {
+        let outer = size(px(240.), px(180.));
+        assert_eq!(popup_geometry_size(outer, px(0.), Tiling::default()), outer);
+    }
 }
 
 #[cfg(test)]
