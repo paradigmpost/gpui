@@ -1865,7 +1865,7 @@ impl PlatformWindow for WaylandWindow {
         Some(Rc::new(WaylandDisplay {
             id,
             name: display.name.clone(),
-            bounds: display.bounds.to_pixels(state.scale),
+            bounds: display.logical_bounds(),
             refresh_interval: display.refresh_interval,
         }))
     }
