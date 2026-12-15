@@ -248,6 +248,7 @@ impl WaylandSurfaceState {
                 xdg_popup,
                 options: options.clone(),
                 next_reposition_token: Cell::new(0),
+                pending_resize: Cell::new(None),
             }));
         }
 
@@ -357,6 +358,23 @@ pub struct WaylandPopupSurfaceState {
     // Kept so the popup can be re-anchored via `xdg_popup.reposition` when resized.
     options: PopupOptions,
     next_reposition_token: Cell<u32>,
+    /// A resize requested before the first configure, when the popup can't be
+    /// repositioned yet (GPUI lays a window out once while creating it). Applied
+    /// on the first configure.
+    pending_resize: Cell<Option<Size<Pixels>>>,
+}
+
+/// Re-runs a mapped popup's positioner at window `size` (including client insets).
+fn reposition_popup_to(state: &WaylandWindowState, size: Size<Pixels>) {
+    let parent_geometry = state
+        .parent
+        .as_ref()
+        .map(|parent| parent.window_geometry())
+        .unwrap_or_default();
+    let geometry_size = popup_geometry_size(size, state.inset(), state.tiling);
+    state
+        .surface_state
+        .reposition_popup(&state.globals, geometry_size, parent_geometry);
 }
 
 fn build_popup_positioner(
@@ -1209,6 +1227,12 @@ impl WaylandWindowStatePtr {
             );
 
             let initial_configure = self.frame_loop.get() == FrameLoop::Unconfigured;
+            if initial_configure
+                && let WaylandSurfaceState::Popup(popup) = &state.surface_state
+                && let Some(size) = popup.pending_resize.take()
+            {
+                reposition_popup_to(&state, size);
+            }
             update_window(state);
             if initial_configure {
                 self.frame(None, FrameRequestSource::NativeCallback);
@@ -1818,17 +1842,11 @@ impl PlatformWindow for WaylandWindow {
         // A popup's placement is the compositor's, so a resize re-runs the positioner and the
         // configure reply drives the buffer resize. Before the first configure the popup is
         // unmapped and cannot reposition, but the initial positioner already carries the size.
-        if matches!(state.surface_state, WaylandSurfaceState::Popup(_)) {
+        if let WaylandSurfaceState::Popup(popup) = &state.surface_state {
             if self.0.is_configured() {
-                let parent_geometry = state
-                    .parent
-                    .as_ref()
-                    .map(|parent| parent.window_geometry())
-                    .unwrap_or_default();
-                let geometry_size = popup_geometry_size(size, state.inset(), state.tiling);
-                state
-                    .surface_state
-                    .reposition_popup(&state.globals, geometry_size, parent_geometry);
+                reposition_popup_to(&state, size);
+            } else {
+                popup.pending_resize.set(Some(size));
             }
             return;
         }
