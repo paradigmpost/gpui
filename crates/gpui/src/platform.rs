@@ -689,6 +689,13 @@ pub trait PlatformDisplay: Debug {
     /// across system restarts.
     fn uuid(&self) -> Result<Uuid>;
 
+    /// The platform's name for this display, if it has one: on Wayland, the
+    /// `wl_output` name (the connector, e.g. `DP-1`), which compositors also
+    /// use to refer to outputs in their IPC and configuration.
+    fn name(&self) -> Option<SharedString> {
+        None
+    }
+
     /// Get the bounds for this display
     fn bounds(&self) -> Bounds<Pixels>;
 
