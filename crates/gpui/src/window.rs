@@ -3170,7 +3170,24 @@ impl Window {
         &self,
         interactivity: crate::layer_shell::KeyboardInteractivity,
     ) {
-        self.platform_window.set_keyboard_interactivity(interactivity);
+        self.platform_window
+            .set_keyboard_interactivity(interactivity);
+    }
+
+    /// The state of the session lock this window belongs to, if it's a
+    /// [`WindowKind::SessionLock`] window. A change redraws every lock window.
+    /// (Wayland only)
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    pub fn session_lock_state(&self) -> Option<crate::session_lock::SessionLockState> {
+        self.platform_window.session_lock_state()
+    }
+
+    /// Unlock the session this [`WindowKind::SessionLock`] window locks, for
+    /// every display. Close the lock windows afterwards. Does nothing for other
+    /// windows, or once the lock has finished. (Wayland only)
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    pub fn unlock_session(&self) {
+        self.platform_window.unlock_session();
     }
 
     /// Start an interactive window resize operation if this window is resizable.

@@ -44,6 +44,9 @@ use wayland_client::{
 use wayland_protocols::ext::background_effect::v1::client::{
     ext_background_effect_manager_v1, ext_background_effect_surface_v1,
 };
+use wayland_protocols::ext::session_lock::v1::client::{
+    ext_session_lock_manager_v1, ext_session_lock_surface_v1, ext_session_lock_v1,
+};
 use wayland_protocols::wp::pointer_gestures::zv1::client::{
     zwp_pointer_gesture_pinch_v1, zwp_pointer_gestures_v1,
 };
@@ -257,6 +260,7 @@ pub struct Globals {
         Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     pub decoration_manager: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     pub layer_shell: Option<zwlr_layer_shell_v1::ZwlrLayerShellV1>,
+    pub session_lock_manager: Option<ext_session_lock_manager_v1::ExtSessionLockManagerV1>,
     /// Logical output geometry. `wl_output` only reports the current mode and an integer
     /// scale, which is wrong under fractional scaling and output transforms.
     pub xdg_output_manager: Option<zxdg_output_manager_v1::ZxdgOutputManagerV1>,
@@ -312,6 +316,7 @@ impl Globals {
             fractional_scale_manager: globals.bind(&qh, 1..=1, ()).ok(),
             decoration_manager: globals.bind(&qh, 1..=1, ()).ok(),
             layer_shell: globals.bind(&qh, 1..=5, ()).ok(),
+            session_lock_manager: globals.bind(&qh, 1..=1, ()).ok(),
             xdg_output_manager: globals.bind(&qh, 1..=3, ()).ok(),
             kde_blur_manager: globals.bind(&qh, 1..=1, ()).ok(),
             background_effects_manager: globals.bind(&qh, 1..=1, ()).ok(),
@@ -410,6 +415,8 @@ pub(crate) struct WaylandClientState {
     last_ime_cursor_rectangle: Option<ImeCursorRectangle>,
     // Surface to Window mapping
     windows: FxHashMap<ObjectId, WaylandWindowStatePtr>,
+    /// The session lock that `WindowKind::SessionLock` windows join, while it's live.
+    session_lock: Option<super::session_lock::SharedSessionLock>,
     // Output to scale mapping
     outputs: FxHashMap<ObjectId, Output>,
     // Kept after each `done`, since outputs only resend the properties that
@@ -1129,6 +1136,7 @@ impl WaylandConnection {
             wl_outputs,
             xdg_outputs,
             windows: FxHashMap::default(),
+            session_lock: None,
             common,
             keyboard_layout: LinuxKeyboardLayout::new(UNKNOWN_KEYBOARD_LAYOUT_NAME),
             keymap_state: None,
@@ -1392,6 +1400,24 @@ impl WaylandConnection {
                 .map(|(_, output)| output.clone())
         });
 
+        // The first lock window locks the session; later ones join that lock.
+        let session_lock = if let WindowKind::SessionLock = &params.kind {
+            match state.session_lock.as_ref().filter(|lock| lock.is_live()) {
+                Some(lock) => Some(lock.clone()),
+                None => {
+                    let lock = state.globals.session_lock_manager.as_ref().map(|manager| {
+                        super::session_lock::SharedSessionLock::new(
+                            manager.lock(&state.globals.qh, ()),
+                        )
+                    });
+                    state.session_lock = lock.clone();
+                    lock
+                }
+            }
+        } else {
+            None
+        };
+
         let appearance = state.common.borrow().appearance;
         let compositor_gpu = state.compositor_gpu.take();
 
@@ -1406,6 +1432,7 @@ impl WaylandConnection {
             parent,
             popup_grab,
             target_output,
+            session_lock,
         )?;
 
         if window.0.toplevel().is_some() {
@@ -1744,6 +1771,61 @@ delegate_noop!(WaylandClientStatePtr: ignore wp_fractional_scale_manager_v1::WpF
 delegate_noop!(WaylandClientStatePtr: ignore zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
 delegate_noop!(WaylandClientStatePtr: ignore zxdg_output_manager_v1::ZxdgOutputManagerV1);
 delegate_noop!(WaylandClientStatePtr: ignore zwlr_layer_shell_v1::ZwlrLayerShellV1);
+delegate_noop!(WaylandClientStatePtr: ignore ext_session_lock_manager_v1::ExtSessionLockManagerV1);
+
+impl Dispatch<ext_session_lock_v1::ExtSessionLockV1, ()> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        lock: &ext_session_lock_v1::ExtSessionLockV1,
+        event: ext_session_lock_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let state = client.borrow();
+        let Some(shared) = state.session_lock.clone().filter(|shared| shared.is(lock)) else {
+            return;
+        };
+        match event {
+            ext_session_lock_v1::Event::Locked => shared.locked(),
+            ext_session_lock_v1::Event::Finished => shared.finished(),
+            _ => return,
+        }
+        // Every lock window shows the new state.
+        let windows: Vec<_> = state
+            .windows
+            .values()
+            .filter(|window| window.is_lock_surface_of(lock))
+            .cloned()
+            .collect();
+        drop(state);
+        for window in windows {
+            window.request_redraw();
+        }
+    }
+}
+
+impl Dispatch<ext_session_lock_surface_v1::ExtSessionLockSurfaceV1, ObjectId>
+    for WaylandClientStatePtr
+{
+    fn event(
+        this: &mut Self,
+        _: &ext_session_lock_surface_v1::ExtSessionLockSurfaceV1,
+        event: ext_session_lock_surface_v1::Event,
+        surface_id: &ObjectId,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+        let Some(window) = get_window(&mut state, surface_id) else {
+            return;
+        };
+        drop(state);
+        window.handle_session_lock_surface_event(event);
+    }
+}
 delegate_noop!(WaylandClientStatePtr: ignore xdg_positioner::XdgPositioner);
 delegate_noop!(WaylandClientStatePtr: ignore org_kde_kwin_blur_manager::OrgKdeKwinBlurManager);
 delegate_noop!(WaylandClientStatePtr: ignore ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1);

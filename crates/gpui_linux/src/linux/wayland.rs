@@ -8,6 +8,7 @@ mod window;
 
 /// Contains Types for configuring layer_shell surfaces.
 pub mod layer_shell;
+mod session_lock;
 
 pub(crate) use client::*;
 

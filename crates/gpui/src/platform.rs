@@ -6,6 +6,7 @@ mod platform_info;
 #[cfg(all(target_os = "linux", feature = "wayland"))]
 #[expect(missing_docs)]
 pub mod layer_shell;
+pub mod session_lock;
 
 /// Types for configuring parent-anchored popup windows such as menus, dropdowns and tooltips.
 pub mod popup;
@@ -1492,6 +1493,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn set_keyboard_interactivity(&self, _interactivity: layer_shell::KeyboardInteractivity) {}
     #[cfg(all(target_os = "linux", feature = "wayland"))]
     fn set_exclusive_edge(&self, _edge: layer_shell::Anchor) {}
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    fn session_lock_state(&self) -> Option<session_lock::SessionLockState> {
+        None
+    }
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    fn unlock_session(&self) {}
     fn set_input_region(&self, _region: Option<&[Bounds<Pixels>]>) {}
     fn window_decorations(&self) -> Decorations {
         Decorations::Server
@@ -3099,6 +3106,11 @@ pub enum WindowKind {
     /// docks, notifications or wallpapers.
     #[cfg(all(target_os = "linux", feature = "wayland"))]
     LayerShell(layer_shell::LayerShellOptions),
+
+    /// A Wayland session lock surface (`ext-session-lock-v1`), for lock screens: it covers its
+    /// display while the session is locked. See [`session_lock`].
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    SessionLock,
 
     /// A window that appears on top of its parent window and blocks interaction with it
     /// until the modal window is closed
