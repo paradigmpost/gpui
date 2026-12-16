@@ -928,6 +928,7 @@ impl WaylandWindow {
         target_output: Option<wl_output::WlOutput>,
         session_lock: Option<super::session_lock::SharedSessionLock>,
     ) -> anyhow::Result<(Self, ObjectId)> {
+        let is_lock_surface = matches!(params.kind, WindowKind::SessionLock);
         let surface = globals.compositor.create_surface(&globals.qh, ());
         let surface_state = WaylandSurfaceState::new(
             &surface,
@@ -968,8 +969,12 @@ impl WaylandWindow {
             frame_ping,
         });
 
-        // Kick things off
-        surface.commit();
+        // Kick things off: xdg and layer surfaces are configured only after a
+        // first, empty commit. A lock surface is configured as soon as it's
+        // created, and committing before acking that is a protocol error.
+        if !is_lock_surface {
+            surface.commit();
+        }
 
         Ok((this, surface.id()))
     }
