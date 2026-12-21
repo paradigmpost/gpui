@@ -3174,6 +3174,17 @@ impl Window {
             .set_keyboard_interactivity(interactivity);
     }
 
+    /// Asks the compositor for an xdg-activation token, for the latest key or
+    /// mouse press in this application. Pass it to a program being launched as
+    /// `XDG_ACTIVATION_TOKEN`, so that the compositor lets it take the focus.
+    /// `app_id` is the launched program's, if known. The receiver is cancelled
+    /// if there is no token to be had. Keep the window open until it resolves.
+    /// (Wayland only)
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    pub fn request_activation_token(&self, app_id: Option<&str>) -> oneshot::Receiver<String> {
+        self.platform_window.request_activation_token(app_id)
+    }
+
     /// The state of the session lock this window belongs to, if it's a
     /// [`WindowKind::SessionLock`] window. A change redraws every lock window.
     /// (Wayland only)

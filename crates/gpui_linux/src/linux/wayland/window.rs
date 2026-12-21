@@ -4,12 +4,12 @@ use std::{
     ops::Range,
     ptr::NonNull,
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Instant,
 };
 
 use calloop::ping::Ping;
-use futures::channel::oneshot::Receiver;
+use futures::channel::oneshot::{self, Receiver};
 use gpui_util::collections::FxHashMap;
 
 use raw_window_handle as rwh;
@@ -2308,6 +2308,26 @@ impl PlatformWindow for WaylandWindow {
         ) {
             state.surface.commit();
         }
+    }
+
+    fn request_activation_token(&self, app_id: Option<&str>) -> oneshot::Receiver<String> {
+        let (sender, receiver) = oneshot::channel();
+        let state = self.borrow();
+        if let (Some(activation), Some(context)) =
+            (&state.globals.activation, state.client.activation_context())
+        {
+            let token = activation.get_activation_token(
+                &state.globals.qh,
+                PendingActivation::Launch(Mutex::new(Some(sender))),
+            );
+            if let Some(app_id) = app_id {
+                token.set_app_id(app_id.to_string());
+            }
+            token.set_serial(context.serial.as_raw(), &state.globals.seat);
+            token.set_surface(&context.requesting_surface);
+            token.commit();
+        }
+        receiver
     }
 
     fn set_exclusive_edge(&self, edge: Anchor) {

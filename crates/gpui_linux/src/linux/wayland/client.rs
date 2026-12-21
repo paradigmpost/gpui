@@ -8,6 +8,7 @@ use std::{
     },
     path::PathBuf,
     rc::{Rc, Weak},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -20,6 +21,7 @@ use calloop::{
 };
 use calloop_wayland_source::WaylandSource;
 use filedescriptor::Pipe;
+use futures::channel::oneshot;
 use gpui_util::{ResultExt as _, collections::FxHashMap};
 use http_client::Url;
 use smallvec::SmallVec;
@@ -598,6 +600,8 @@ pub(crate) enum PendingActivation {
     Path(PathBuf),
     /// A window from ourselves to raise.
     Window(ObjectId),
+    /// A program the application launches itself. Taken when the token arrives.
+    Launch(Mutex<Option<oneshot::Sender<String>>>),
 }
 
 impl WaylandClientState {
@@ -2129,6 +2133,11 @@ impl Dispatch<xdg_activation_token_v1::XdgActivationTokenV1, PendingActivation>
                         (get_window(&mut state, window), activation)
                     {
                         activation.activate(token, &window.surface());
+                    }
+                }
+                PendingActivation::Launch(sender) => {
+                    if let Some(sender) = sender.lock().ok().and_then(|mut sender| sender.take()) {
+                        sender.send(token).ok();
                     }
                 }
             }

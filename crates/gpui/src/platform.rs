@@ -1492,6 +1492,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     #[cfg(all(target_os = "linux", feature = "wayland"))]
     fn set_keyboard_interactivity(&self, _interactivity: layer_shell::KeyboardInteractivity) {}
     #[cfg(all(target_os = "linux", feature = "wayland"))]
+    fn request_activation_token(&self, _app_id: Option<&str>) -> oneshot::Receiver<String> {
+        oneshot::channel().1
+    }
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
     fn set_exclusive_edge(&self, _edge: layer_shell::Anchor) {}
     #[cfg(all(target_os = "linux", feature = "wayland"))]
     fn session_lock_state(&self) -> Option<session_lock::SessionLockState> {
